@@ -1,0 +1,7 @@
+pandas
+matplotlib
+seaborn
+scipy
+scikit-learn
+openpyxl
+pyreadstat
