@@ -1,0 +1,390 @@
+openapi: 3.0.3
+info:
+  title: Maintenance Requests API
+  version: 1.0.0
+  description: Демонстрационный контракт модуля заявок на обслуживание оборудования
+servers:
+  - url: /api/v1
+security:
+  - corporateBearer: []
+paths:
+  /maintenance-requests:
+    post:
+      summary: Зарегистрировать заявку
+      operationId: createMaintenanceRequest
+      description: При повторе запроса с тем же Idempotency-Key и тем же телом возвращается исходная заявка. Один ключ не может использоваться для разных тел.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: UUID запроса, уникальный в пределах пользователя на протяжении 24 часов
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRequest'
+      responses:
+        '201':
+          description: Заявка создана
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestSummary'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+    get:
+      summary: Получить доступные пользователю заявки
+      operationId: listMaintenanceRequests
+      description: Сортировка created_at DESC, id DESC; ограничения доступа применяются до фильтрации и пагинации.
+      parameters:
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/Status' }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Страница заявок с учётом роли пользователя
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [content, page, size, totalElements]
+                properties:
+                  content:
+                    type: array
+                    items: { $ref: '#/components/schemas/RequestSummary' }
+                  page: { type: integer }
+                  size: { type: integer }
+                  totalElements: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /maintenance-requests/{id}:
+    get:
+      summary: Получить карточку заявки
+      operationId: getMaintenanceRequest
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Карточка заявки
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RequestDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /maintenance-requests/{id}/history:
+    get:
+      summary: История изменения заявки
+      operationId: getMaintenanceRequestHistory
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses:
+        '200':
+          description: События в хронологическом порядке
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/HistoryEvent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /maintenance-requests/{id}/comments:
+    get:
+      summary: Получить комментарии по заявке
+      operationId: getMaintenanceRequestComments
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      responses:
+        '200':
+          description: Список комментариев по времени создания
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Comment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      summary: Добавить комментарий
+      operationId: addMaintenanceRequestComment
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        '201':
+          description: Комментарий добавлен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Comment' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /maintenance-requests/{id}/assign:
+    post:
+      summary: Назначить исполнителя
+      operationId: assignMaintenanceRequest
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assigneeId, expectedVersion]
+              properties:
+                assigneeId: { type: integer, format: int64 }
+                expectedVersion: { type: integer, minimum: 1 }
+                reason: { type: string, minLength: 10, maxLength: 2000 }
+      responses:
+        '200':
+          description: Исполнитель назначен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RequestSummary' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /maintenance-requests/{id}/start:
+    post:
+      summary: Начать работы
+      operationId: startMaintenanceRequest
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody: { $ref: '#/components/requestBodies/VersionOnly' }
+      responses:
+        '200': { $ref: '#/components/responses/UpdatedRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /maintenance-requests/{id}/resolve:
+    post:
+      summary: Передать работы на подтверждение
+      operationId: resolveMaintenanceRequest
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resolution, expectedVersion]
+              properties:
+                resolution: { type: string, minLength: 10, maxLength: 3000 }
+                expectedVersion: { type: integer, minimum: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/UpdatedRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /maintenance-requests/{id}/close:
+    post:
+      summary: Подтвердить выполнение
+      operationId: closeMaintenanceRequest
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody: { $ref: '#/components/requestBodies/VersionOnly' }
+      responses:
+        '200': { $ref: '#/components/responses/UpdatedRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /maintenance-requests/{id}/reopen:
+    post:
+      summary: Вернуть заявку в работу
+      operationId: reopenMaintenanceRequest
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, expectedVersion]
+              properties:
+                reason: { type: string, minLength: 10, maxLength: 2000 }
+                expectedVersion: { type: integer, minimum: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/UpdatedRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /maintenance-requests/{id}/cancel:
+    post:
+      summary: Отменить заявку
+      operationId: cancelMaintenanceRequest
+      parameters: [{ $ref: '#/components/parameters/RequestId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, expectedVersion]
+              properties:
+                reason: { type: string, minLength: 10, maxLength: 2000 }
+                expectedVersion: { type: integer, minimum: 1 }
+      responses:
+        '200': { $ref: '#/components/responses/UpdatedRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+components:
+  securitySchemes:
+    corporateBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    RequestId:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+  requestBodies:
+    VersionOnly:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [expectedVersion]
+            properties:
+              expectedVersion: { type: integer, minimum: 1 }
+  schemas:
+    Status:
+      type: string
+      enum: [NEW, ASSIGNED, IN_PROGRESS, RESOLVED, CLOSED, CANCELLED]
+    CreateRequest:
+      type: object
+      additionalProperties: false
+      required: [equipmentId, title, description, severity, impact]
+      properties:
+        equipmentId: { type: integer, format: int64 }
+        title: { type: string, minLength: 1, maxLength: 150 }
+        description: { type: string, minLength: 20, maxLength: 3000 }
+        severity: { type: string, enum: [BLOCKING, LIMITED] }
+        impact: { type: string, enum: [ONE_PERSON, MULTIPLE_PERSONS] }
+    RequestSummary:
+      type: object
+      required: [id, equipmentId, authorId, title, status, priority, version, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        equipmentId: { type: integer, format: int64 }
+        authorId: { type: integer, format: int64 }
+        assigneeId: { type: integer, format: int64, nullable: true }
+        title: { type: string }
+        status: { $ref: '#/components/schemas/Status' }
+        priority: { type: string, enum: [LOW, MEDIUM, HIGH] }
+        version: { type: integer }
+        createdAt: { type: string, format: date-time }
+    RequestDetail:
+      allOf:
+        - $ref: '#/components/schemas/RequestSummary'
+        - type: object
+          required: [description, severity, impact, equipmentNameSnapshot, inventoryNoSnapshot]
+          properties:
+            description: { type: string }
+            severity: { type: string, enum: [BLOCKING, LIMITED] }
+            impact: { type: string, enum: [ONE_PERSON, MULTIPLE_PERSONS] }
+            equipmentNameSnapshot: { type: string }
+            inventoryNoSnapshot: { type: string }
+            resolution: { type: string, nullable: true }
+            updatedAt: { type: string, format: date-time }
+    Comment:
+      type: object
+      required: [id, requestId, authorId, body, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        requestId: { type: integer, format: int64 }
+        authorId: { type: integer, format: int64 }
+        body: { type: string }
+        createdAt: { type: string, format: date-time }
+    HistoryEvent:
+      type: object
+      required: [id, requestId, actorId, eventType, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        requestId: { type: integer, format: int64 }
+        actorId: { type: integer, format: int64 }
+        eventType: { type: string }
+        fromStatus: { $ref: '#/components/schemas/Status' }
+        toStatus: { $ref: '#/components/schemas/Status' }
+        oldAssigneeId: { type: integer, format: int64, nullable: true }
+        newAssigneeId: { type: integer, format: int64, nullable: true }
+        reason: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    ApiError:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, example: VERSION_CONFLICT }
+        message: { type: string, example: Карточка заявки изменилась. Обновите её. }
+        details:
+          type: object
+          description: Необязательный словарь ошибок по именам полей
+          additionalProperties: { type: string }
+  responses:
+    UpdatedRequest:
+      description: Заявка обновлена
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/RequestSummary' }
+    BadRequest:
+      description: Некорректный JSON или типы полей
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Unauthorized:
+      description: Пользователь не аутентифицирован
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Forbidden:
+      description: Недостаточно прав
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: Заявка не найдена
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Conflict:
+      description: Устаревшая версия или недопустимый переход
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Unprocessable:
+      description: Нарушено бизнес-правило
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
