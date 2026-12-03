@@ -33,4 +33,5 @@
 
 ## Материалы проекта
 
-Техническая документация и диаграммы.
+- [Техническое задание (PDF)](technical-specification.pdf)
+- [Спецификация REST API (OpenAPI 3.0, YAML)](openapi.yaml)
